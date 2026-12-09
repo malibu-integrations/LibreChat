@@ -82,6 +82,7 @@ import type { CodeExecutionContext } from '~/agents/execution';
 import type { SubagentCodeHostArgSpecs } from '~/code/targets';
 import type { SdkFileSession } from './remoteSdk/attachments';
 import type { MCPToolAlias } from '~/tools/classification';
+import type { SkillLearningRun } from '~/skills/learning';
 import type { ReviewedToolApprovals } from './hitl/modes';
 import type { SubagentUsageEvent } from '~/agents/usage';
 import type { ProvisionState } from '~/agents/resources';
@@ -2507,6 +2508,7 @@ export async function createRun({
   approvalCard = false,
   pauseGap,
   resolvedToolApprovalHooks,
+  skillLearning,
   toolApprovalStorage,
   reviewedToolApprovals,
   grantExecution,
@@ -2694,6 +2696,8 @@ export async function createRun({
    * Reuse them here so a context-aware factory is evaluated exactly once for the run.
    */
   resolvedToolApprovalHooks?: readonly ResolvedToolApprovalHook[];
+  /** Skill learning gate for this request (`resolveSkillLearningRun`); absent when disabled. */
+  skillLearning?: SkillLearningRun;
   toolApprovalStorage?: ToolApprovalGrantStorage;
   reviewedToolApprovals?: ReviewedToolApprovals;
   grantExecution?: RunGrantExecution<RunGrantIdentity>;
@@ -3410,6 +3414,7 @@ export async function createRun({
     endpoint: agentsEndpointConfig?.toolApproval,
     attachedCodeEnvironment: attachedCodeEnvironmentAgentIds.size > 0,
     ownerApproval: grantExecution?.mayAsk === true,
+    skillLearning: skillLearning?.layer,
     asks: builderApproval.asks,
   });
   // Every caller needs the policy hooks, including API-key ingresses. Only
@@ -3470,6 +3475,8 @@ export async function createRun({
           appConfig,
         })),
       ...(attachedHook ? [{ hook: attachedHook }] : []),
+      /** Last, so its `allowedDecisions` (no `edit`) is the one the fold keeps. */
+      ...(skillLearning ? [{ hook: skillLearning.hook(hitlCapable === true) }] : []),
     ],
     nativeEditFileAgentIds,
   );

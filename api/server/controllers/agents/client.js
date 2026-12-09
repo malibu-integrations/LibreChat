@@ -70,6 +70,7 @@ const {
   hasDurableAgentInterruptCheckpoint,
   isHITLEnabled,
   resolveToolApprovalPolicy,
+  resolveSkillLearningRun,
   buildToolApprovalHooks,
   buildToolApprovalExecutionConfig,
   collectAttachedCodeEnvironmentAgentIds,
@@ -271,6 +272,7 @@ const {
   removeNullishValues,
   DEFAULT_MEMORY_MAX_INPUT_TOKENS,
 } = require('librechat-data-provider');
+const { getSkillLearningDeps } = require('~/server/services/Endpoints/agents/skillDeps');
 const { filterFilesByAgentAccess } = require('~/server/services/Files/permissions');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { createContextHandlers } = require('~/app/clients/prompts');
@@ -959,6 +961,20 @@ class AgentClient extends BaseClient {
    *
    * @param {string | undefined} streamId
    */
+  /** The request's skill learning gate (`resolveSkillLearningRun`); undefined when off. */
+  resolveSkillLearning(agents) {
+    return resolveSkillLearningRun({
+      req: this.options.req,
+      agents,
+      deps: getSkillLearningDeps(),
+      origin: {
+        conversationId: this.conversationId,
+        messageId: this.responseMessageId,
+        agentId: this.options.agent?.id,
+      },
+    });
+  }
+
   buildSteerWiring(streamId) {
     if (!streamId || !isSteeringSupported()) {
       return undefined;
@@ -4474,10 +4490,12 @@ class AgentClient extends BaseClient {
         agentsEConfig?.toolApproval?.enabled !== false,
       );
       const runGrant = grantExecution(getMCPRequestContext(this.options.req));
+      const skillLearning = this.resolveSkillLearning(topLevelAgents);
       const effectiveToolApprovalPolicy = resolveToolApprovalPolicy({
         endpoint: agentsEConfig?.toolApproval,
         attachedCodeEnvironment: attachedCodeEnvironmentAgentIds.size > 0,
         ownerApproval: runGrant?.mayAsk === true,
+        skillLearning: skillLearning?.layer,
         asks: resolveAgentBuilderRunApproval({
           config: agentsEConfig,
           agents: topLevelAgents,
@@ -4501,6 +4519,7 @@ class AgentClient extends BaseClient {
           collectAttachedCodeRoutePolicies(topLevelAgents),
         ),
         ...approvalHooks(runGrant),
+        ...(skillLearning?.admission ?? []),
       ];
       const askUserQuestionAdminDisabled = isAskUserQuestionAdminDisabled(appConfig);
       const runCanPause = canAgentGraphPause({
@@ -4958,6 +4977,7 @@ class AgentClient extends BaseClient {
           pauseGap: pause.missing,
           toolApprovalStorage: db,
           resolvedToolApprovalHooks,
+          skillLearning,
           toolApprovalAllows: resolveRunToolApprovalAllows(
             agentsEConfig?.toolApproval,
             this.options.req?.resolvedConversation,
@@ -5802,6 +5822,7 @@ class AgentClient extends BaseClient {
         toolApprovalStorage: db,
         reviewedToolApprovals,
         resolvedToolApprovalHooks,
+        skillLearning: this.resolveSkillLearning(graphAgents),
         toolApprovalAllows: resolveRunToolApprovalAllows(
           agentsEConfig?.toolApproval,
           this.options.req?.resolvedConversation,
